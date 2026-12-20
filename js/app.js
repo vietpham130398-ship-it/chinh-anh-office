@@ -1084,24 +1084,37 @@
       const m2 = mask.slice(); worker.postMessage({ id, img, mask: m2 }, [m2.buffer]);
     });
   }
-  // AI vá ảnh (MI-GAN) — tự lấy nền phù hợp xung quanh để trám vào chỗ bị xoá
-  let migan = null, useAI = typeof Worker === 'function', miganReady = false;
-  function runMigan(img, mask) {
-    if (!migan) { migan = new Worker('js/migan-worker.mjs', { type: 'module' }); migan.onerror = () => { useAI = false; }; }
+  // AI vá ảnh — tự vẽ tiếp phần nền phía sau vật để trám vào chỗ bị xoá
+  // LaMa: đẹp nhất (mặc định trên máy tính); MI-GAN: nhẹ, nhanh (mặc định trên điện thoại)
+  let filler = null, useAI = typeof Worker === 'function', miganReady = false;
+  st.fillModel = localStorage.getItem('chinhanh.fill') || (isPhone ? 'migan' : 'lama');
+  const fillLoaded = {};
+  function setFillUI() { $('fillModel').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === st.fillModel)); }
+  $('fillModel').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.fillModel = b.dataset.m; localStorage.setItem('chinhanh.fill', st.fillModel); setFillUI(); });
+  setFillUI();
+  function runFill(img, mask, model) {
+    if (!filler) { filler = new Worker('js/fill-worker.mjs', { type: 'module' }); }
     return new Promise((res, rej) => {
       const id = Math.random();
       const h = e => {
         if (e.data.id !== id) return;
         if (e.data.progress != null) { $('busyText').textContent = 'Đang tải AI vá ảnh (chỉ lần đầu)… ' + Math.round(e.data.progress * 100) + '%'; return; }
-        $('busyText').textContent = 'AI đang vá nền…';
-        migan.removeEventListener('message', h);
-        if (e.data.error) rej(new Error(e.data.error)); else res(new ImageData(e.data.out, 512, 512));
+        if (e.data.stage) { $('busyText').textContent = model === 'lama' ? 'AI đang vẽ lại phần nền (khoảng 10–30 giây)…' : 'AI đang vá nền…'; return; }
+        filler.removeEventListener('message', h);
+        if (e.data.error) rej(new Error(e.data.error)); else { fillLoaded[model] = true; res(new ImageData(e.data.out, 512, 512)); }
       };
-      migan.addEventListener('message', h);
-      migan.addEventListener('error', ev => { migan.removeEventListener('message', h); migan = null; rej(new Error(ev.message || 'worker')); }, { once: true });
+      filler.addEventListener('message', h);
+      filler.addEventListener('error', ev => { filler.removeEventListener('message', h); filler = null; rej(new Error(ev.message || 'worker')); }, { once: true });
       const rgb = img.data.slice(), m2 = mask.slice();
-      migan.postMessage({ id, rgb, mask: m2 }, [rgb.buffer, m2.buffer]);
+      filler.postMessage({ id, rgb, mask: m2, model }, [rgb.buffer, m2.buffer]);
     });
+  }
+  async function runMigan(img, mask) {
+    if (st.fillModel === 'lama') {
+      try { return await runFill(img, mask, 'lama'); }
+      catch (e) { console.warn('lama', e); if (!fillLoaded.lama) toast('Máy này chưa chạy được bản “Đẹp nhất”, chuyển sang bản nhẹ', 4000); }
+    }
+    return runFill(img, mask, 'migan');
   }
   // Tách vùng chọn thành từng cụm riêng để mỗi cụm được xử lý ở độ phân giải cao
   function components(md, W, H) {
@@ -1138,7 +1151,7 @@
     const W = mk.width, H = mk.height;
     const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
     // vùng làm việc hình vuông quanh vật (rộng gấp ~2.2 lần vật) để AI thấy đủ nền xung quanh
-    const side = Math.min(Math.max(W, H), Math.max(Math.round(Math.max(bw, bh) * 3), Math.round(160 / s), 48));
+    const side = Math.min(Math.max(W, H), Math.max(Math.round(Math.max(bw, bh) * (st.fillModel === 'lama' ? 1.8 : 3)), Math.round(160 / s), 48));
     const cx = (c.x0 + c.x1 + 1) / 2, cy = (c.y0 + c.y1 + 1) / 2;
     const rw = Math.min(W, side), rh = Math.min(H, side);
     const rx0 = Math.round(Math.min(W - rw, Math.max(0, cx - rw / 2))), ry0 = Math.round(Math.min(H - rh, Math.max(0, cy - rh / 2)));
