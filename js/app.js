@@ -1061,9 +1061,7 @@
       else {
         sx.putImageData(d, 0, 0);
         const mk = ensureMask(), mx = mk.getContext('2d');
-        // nới rộng vùng chọn một chút để xoá cả viền
-        const grow = Math.max(2, Math.round(mk.width / 300));
-        for (let dy = -grow; dy <= grow; dy += grow) for (let dx = -grow; dx <= grow; dx += grow) mx.drawImage(sel, dx, dy, mk.width, mk.height);
+        mx.drawImage(sel, 0, 0, mk.width, mk.height); // phần nới rộng 5–15 px làm lúc bấm Xoá
         eraseHas = true; drawOverlay();
         toast('Đã chọn. Chạm thêm vật khác hoặc bấm “Xoá vùng đã chọn”.');
       }
@@ -1162,20 +1160,32 @@
       if (opaque === false) ai = false;
     }
     if (!ai) { const k = Math.min(1, (isPhone ? 720 : 1000) / Math.max(FW, FH)); ww = Math.max(8, Math.round(FW * k)); wh = Math.max(8, Math.round(FH * k)); }
+    // B1–B2: mặt nạ ở độ phân giải gốc, rồi nới rộng 5–15 px (theo cỡ ảnh) để không sót viền/bóng
+    const exp = Math.max(5, Math.min(15, Math.round(Math.max(res.width, res.height) * 0.005)));
+    const m0c = canvas(FW, FH), m0x = ctx2d(m0c); m0x.drawImage(mk, rx0, ry0, rx1 - rx0, ry1 - ry0, 0, 0, FW, FH);
+    const m0a = m0x.getImageData(0, 0, FW, FH).data, NP = FW * FH, dist = new Float32Array(NP);
+    for (let i = 0; i < NP; i++) dist[i] = m0a[i * 4 + 3] > 30 ? 0 : 1e6;
+    { // khoảng cách tới vật (chamfer 2 lượt)
+      const D = 1.4142;
+      for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) { const i = y * FW + x; let d = dist[i]; if (!d) continue;
+        if (x > 0) d = Math.min(d, dist[i - 1] + 1); if (y > 0) { d = Math.min(d, dist[i - FW] + 1); if (x > 0) d = Math.min(d, dist[i - FW - 1] + D); if (x < FW - 1) d = Math.min(d, dist[i - FW + 1] + D); } dist[i] = d; }
+      for (let y = FH - 1; y >= 0; y--) for (let x = FW - 1; x >= 0; x--) { const i = y * FW + x; let d = dist[i]; if (!d) continue;
+        if (x < FW - 1) d = Math.min(d, dist[i + 1] + 1); if (y < FH - 1) { d = Math.min(d, dist[i + FW] + 1); if (x < FW - 1) d = Math.min(d, dist[i + FW + 1] + D); if (x > 0) d = Math.min(d, dist[i + FW - 1] + D); } dist[i] = d; }
+    }
+    // B5: độ phủ của phần vá — 100% trên vật và nửa trong của dải nới, mờ dần về 0 ở mép ngoài
+    const alpha = new Float32Array(NP), ec = canvas(FW, FH), ex = ec.getContext('2d'), ed = ex.createImageData(FW, FH);
+    for (let i = 0; i < NP; i++) {
+      const d = dist[i]; if (d > exp) continue;
+      alpha[i] = d <= exp / 2 ? 1 : 1 - (d - exp / 2) / (exp / 2); ed.data[i * 4 + 3] = 255;
+    }
+    ex.putImageData(ed, 0, 0);
     const build = (ww, wh) => {
       const wc = canvas(ww, wh), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high';
       wx.drawImage(res, FX, FY, FW, FH, 0, 0, ww, wh);
       const img = wx.getImageData(0, 0, ww, wh);
-      const mc = canvas(ww, wh), mx = ctx2d(mc); mx.drawImage(mk, rx0, ry0, rx1 - rx0, ry1 - ry0, 0, 0, ww, wh);
+      const mc = canvas(ww, wh), mx = ctx2d(mc); mx.drawImage(ec, 0, 0, ww, wh);
       const ma = mx.getImageData(0, 0, ww, wh).data, mask = new Uint8Array(ww * wh);
-      // nới vùng xoá thêm vài px để không sót viền/bóng của vật
-      const dil = Math.max(2, Math.round(Math.max(ww, wh) / 150));
-      for (let y = 0; y < wh; y++) for (let x = 0; x < ww; x++) {
-        if (ma[(y * ww + x) * 4 + 3] <= 30) continue;
-        for (let dy = -dil; dy <= dil; dy++) for (let dx = -dil; dx <= dil; dx++) {
-          const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < ww && yy < wh && dx * dx + dy * dy <= dil * dil) mask[yy * ww + xx] = 1;
-        }
-      }
+      for (let i = 0; i < ww * wh; i++) if (ma[i * 4 + 3] > 0) mask[i] = 1; // phủ kín cả dải nới
       return { img, mask };
     };
     let { img, mask } = build(ww, wh), out = null;
@@ -1185,25 +1195,14 @@
     }
     if (!out) out = await runWorker(img, mask, p => { $('busyText').textContent = label + Math.round(p * 100) + '%'; });
     const rc = canvas(ww, wh); rc.getContext('2d').putImageData(out, 0, 0);
-    // viền mềm: bên trong đậm 100%, mép mờ dần
-    const soft = canvas(ww, wh), sfx = soft.getContext('2d'), sd = sfx.createImageData(ww, wh);
-    for (let y = 0; y < wh; y++) for (let x = 0; x < ww; x++) {
-      let acc = 0, cnt = 0;
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= ww || yy >= wh) continue;
-        acc += mask[yy * ww + xx]; cnt++;
-      }
-      sd.data[(y * ww + x) * 4 + 3] = Math.min(255, acc / cnt * 2 * 255);
+    // B4: ghép vào ảnh gốc ở độ phân giải gốc; điểm ảnh ngoài vùng nới giữ nguyên 100%
+    const up = canvas(FW, FH), ux = ctx2d(up); ux.imageSmoothingQuality = 'high'; ux.drawImage(rc, 0, 0, FW, FH);
+    const fill = ux.getImageData(0, 0, FW, FH).data, rx = ctx2d(res), orig = rx.getImageData(FX, FY, FW, FH), od = orig.data;
+    for (let i = 0; i < NP; i++) {
+      const a = alpha[i]; if (!a) continue;
+      for (let c = 0; c < 4; c++) od[i * 4 + c] = od[i * 4 + c] * (1 - a) + fill[i * 4 + c] * a;
     }
-    sfx.putImageData(sd, 0, 0);
-    const patch = canvas(FW, FH), px = patch.getContext('2d'); px.imageSmoothingQuality = 'high';
-    px.drawImage(rc, 0, 0, FW, FH);
-    px.globalCompositeOperation = 'destination-in'; px.drawImage(soft, 0, 0, FW, FH);
-    // thay hẳn điểm ảnh (kể cả độ trong suốt), không chồng lên
-    const rx = res.getContext('2d');
-    if (opaque) { rx.drawImage(patch, FX, FY); return; } // ảnh không trong suốt: phủ mềm lên là đủ
-    rx.save(); rx.globalCompositeOperation = 'destination-out'; rx.drawImage(soft, FX, FY, FW, FH);
-    rx.globalCompositeOperation = 'lighter'; rx.drawImage(patch, FX, FY); rx.restore();
+    rx.putImageData(orig, FX, FY);
   }
   $('btnEraseRun').onclick = async () => {
     if (!st.src) { toast('Mở ảnh trước đã'); return; }
