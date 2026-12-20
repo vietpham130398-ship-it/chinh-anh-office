@@ -79,7 +79,46 @@
     return out;
   }
   // (nx, ny): vị trí chạm, chuẩn hoá 0..1
+  // ---- MobileSAM: chọn vật thể chính xác hơn nhiều so với bản cũ ----
+  let sam = null, samImg = null, samDims = null, samBad = false;
+  function samCall(msg, transfer) {
+    if (!sam) { sam = new Worker(base + 'js/sam-worker.mjs', { type: 'module' }); }
+    return new Promise((res, rej) => {
+      const id = Math.random();
+      const h = e => {
+        if (e.data.id !== id) return;
+        if (e.data.progress != null) { if (window.AI.onProgress) window.AI.onProgress('Đang tải AI chọn vật thể (chỉ lần đầu)', e.data.progress); return; }
+        if (e.data.stage === 'embed') { if (window.AI.onStage) window.AI.onStage('AI đang xem ảnh (chỉ lần chạm đầu)…'); return; }
+        sam.removeEventListener('message', h); sam.removeEventListener('error', er);
+        if (e.data.error) rej(new Error(e.data.error)); else res(e.data);
+      };
+      const er = ev => { sam.removeEventListener('message', h); sam = null; rej(new Error(ev.message || 'worker')); };
+      sam.addEventListener('message', h); sam.addEventListener('error', er, { once: true });
+      sam.postMessage(Object.assign({ id }, msg), transfer || []);
+    });
+  }
+  async function samPick(canvas, nx, ny) {
+    if (samImg !== canvas) {
+      const IW = 1024, IH = 682, k = Math.min(IW / canvas.width, IH / canvas.height);
+      const w = Math.max(1, Math.round(canvas.width * k)), h = Math.max(1, Math.round(canvas.height * k));
+      const c = document.createElement('canvas'); c.width = IW; c.height = IH;
+      const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, 0, w, h);
+      const rgb = x.getImageData(0, 0, IW, IH).data;
+      samImg = null; await samCall({ type: 'embed', rgb }, [rgb.buffer]);
+      samImg = canvas; samDims = { w, h };
+    }
+    const { w, h } = samDims;
+    const r = await samCall({ type: 'point', points: [[nx * w, ny * h, 1]], w, h });
+    return { w, h, data: r.mask };
+  }
   async function pickMask(canvas, nx, ny) {
+    if (!samBad) {
+      try { return await samPick(canvas, nx, ny); }
+      catch (e) { console.warn('sam', e); if (!navigator.onLine) throw e; samBad = true; samImg = null; }
+    }
+    return mpPick(canvas, nx, ny);
+  }
+  async function mpPick(canvas, nx, ny) {
     // GPU nhanh hơn nhiều; nếu GPU của máy trả về mặt nạ rỗng thì chuyển hẳn sang CPU
     const run = async kind => {
       const seg = await create(kind);
@@ -87,9 +126,30 @@
       const m = seg.segment([{ brushMode: 1, point: [{ x: nx, y: ny }], isCompleted: true }]);
       const o = copyMask(m); if (m.close) m.close(); return o;
     };
-    let out = await run(gpuBad ? 'pick-cpu' : 'pick');
-    const hits = o => { let n = 0; for (let i = 0; i < o.data.length; i += 3) if (o.data[i] > 0.4) n++; return n; };
-    if (!gpuBad && hits(out) < 10) { const c2 = await run('pick-cpu'); if (hits(c2) >= 10) { gpuBad = true; out = c2; } }
+    // kết quả hợp lệ: vùng chọn phải chứa đúng điểm vừa chạm (GPU lỗi hay trả về mặt nạ rác ở chỗ khác)
+    const hits = o => {
+      let mx = 0; for (let i = 0; i < o.data.length; i += 5) if (o.data[i] > mx) mx = o.data[i];
+      if (!mx) return 0;
+      const cx = Math.round(nx * (o.w - 1)), cy = Math.round(ny * (o.h - 1)); let at = 0;
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        const x = cx + dx, y = cy + dy; if (x >= 0 && y >= 0 && x < o.w && y < o.h) at = Math.max(at, o.data[y * o.w + x] / mx);
+      }
+      if (at < 0.5) return 0;
+      let n = 0; for (let i = 0; i < o.data.length; i += 3) if (o.data[i] > 0.4 * mx) n++; return n;
+    };
+    let out = null;
+    if (!gpuBad) {
+      // card đồ hoạ một số máy (Windows) báo "Segmentation failed": bỏ GPU, chạy bằng CPU
+      try { out = await run('pick'); } catch (e) { console.warn('pick GPU', e); gpuBad = true; pickImg = null; }
+      if (out && hits(out) < 10) { const c2 = await run('pick-cpu'); if (hits(c2) >= 10) { gpuBad = true; out = c2; } }
+    }
+    if (!out) {
+      try { out = await run('pick-cpu'); }
+      catch (e) { // thử lại một lần với bộ chọn mới
+        console.warn('pick CPU', e); try { tasks['pick-cpu'].close(); } catch (_) {} delete tasks['pick-cpu']; pickImg = null;
+        out = await run('pick-cpu');
+      }
+    }
     // một số bản trả về 0/1, số khác trả về 0..255
     let mx = 0; for (let i = 0; i < out.data.length; i += 7) if (out.data[i] > mx) mx = out.data[i];
     if (mx > 1.5) for (let i = 0; i < out.data.length; i++) out.data[i] /= mx;

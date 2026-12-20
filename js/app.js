@@ -169,9 +169,25 @@
     vctx.drawImage(cache.base, 0, 0);
     if (!st.compare && st.tab === 'erase' && eraseMask && eraseHas) {
       const src = prevSource(), r = cropRect(src.width, src.height);
-      vctx.save(); vctx.globalAlpha = 0.5;
+      vctx.save(); vctx.globalAlpha = 0.4;
       vctx.drawImage(eraseMask, r.sx, r.sy, r.cw, r.ch, 0, 0, view.width, view.height);
       vctx.restore();
+      // viền rõ quanh vùng đã chọn (trắng + đen để thấy được trên mọi nền)
+      const W = view.width, H = view.height;
+      const sil = (cache.sil && cache.sil.width === W && cache.sil.height === H) ? cache.sil : (cache.sil = canvas(W, H));
+      const sx = sil.getContext('2d'); sx.clearRect(0, 0, W, H);
+      sx.drawImage(eraseMask, r.sx, r.sy, r.cw, r.ch, 0, 0, W, H);
+      sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#fff'; sx.fillRect(0, 0, W, H); sx.globalCompositeOperation = 'source-over';
+      const ring = (cache.ring && cache.ring.width === W && cache.ring.height === H) ? cache.ring : (cache.ring = canvas(W, H));
+      const rx = ring.getContext('2d');
+      const edge = (d, color) => {
+        rx.clearRect(0, 0, W, H);
+        for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d], [d, d], [-d, -d], [d, -d], [-d, d]]) rx.drawImage(sil, dx, dy);
+        rx.globalCompositeOperation = 'destination-out'; rx.drawImage(sil, 0, 0);
+        rx.globalCompositeOperation = 'source-in'; rx.fillStyle = color; rx.fillRect(0, 0, W, H); rx.globalCompositeOperation = 'source-over';
+        vctx.drawImage(ring, 0, 0);
+      };
+      edge(4, 'rgba(0,0,0,.75)'); edge(2, '#fff');
     }
     if (!st.compare) TL.drawAll(vctx, view.width, view.height, st.texts, st.tab === 'text' ? st.sel : -1);
   }
@@ -846,6 +862,7 @@
     document.querySelectorAll('#bgOpts button, #bgScenes button').forEach(b => b.classList.remove('on'));
     geometryChanged();
   }
+  window.AI.onStage = t => { if (!$('busy').hidden) $('busyText').textContent = t; };
   window.AI.onProgress = (label, f) => { if (!$('busy').hidden) $('busyText').textContent = label + '… ' + Math.round(f * 100) + '%'; };
   function aiError(e) {
     console.error(e);
@@ -1132,20 +1149,23 @@
       if (opaque === false) ai = false;
     }
     if (!ai) { const k = Math.min(1, (isPhone ? 720 : 1000) / Math.max(FW, FH)); ww = Math.max(8, Math.round(FW * k)); wh = Math.max(8, Math.round(FH * k)); }
-    const wc = canvas(ww, wh), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high';
-    wx.drawImage(res, FX, FY, FW, FH, 0, 0, ww, wh);
-    const img = wx.getImageData(0, 0, ww, wh);
-    const mc = canvas(ww, wh), mx = ctx2d(mc); mx.drawImage(mk, rx0, ry0, rx1 - rx0, ry1 - ry0, 0, 0, ww, wh);
-    const ma = mx.getImageData(0, 0, ww, wh).data, mask = new Uint8Array(ww * wh);
-    // nới vùng xoá thêm vài px để không sót viền/bóng của vật
-    const dil = Math.max(2, Math.round(Math.max(ww, wh) / 150));
-    for (let y = 0; y < wh; y++) for (let x = 0; x < ww; x++) {
-      if (ma[(y * ww + x) * 4 + 3] <= 30) continue;
-      for (let dy = -dil; dy <= dil; dy++) for (let dx = -dil; dx <= dil; dx++) {
-        const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < ww && yy < wh && dx * dx + dy * dy <= dil * dil) mask[yy * ww + xx] = 1;
+    const build = (ww, wh) => {
+      const wc = canvas(ww, wh), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high';
+      wx.drawImage(res, FX, FY, FW, FH, 0, 0, ww, wh);
+      const img = wx.getImageData(0, 0, ww, wh);
+      const mc = canvas(ww, wh), mx = ctx2d(mc); mx.drawImage(mk, rx0, ry0, rx1 - rx0, ry1 - ry0, 0, 0, ww, wh);
+      const ma = mx.getImageData(0, 0, ww, wh).data, mask = new Uint8Array(ww * wh);
+      // nới vùng xoá thêm vài px để không sót viền/bóng của vật
+      const dil = Math.max(2, Math.round(Math.max(ww, wh) / 150));
+      for (let y = 0; y < wh; y++) for (let x = 0; x < ww; x++) {
+        if (ma[(y * ww + x) * 4 + 3] <= 30) continue;
+        for (let dy = -dil; dy <= dil; dy++) for (let dx = -dil; dx <= dil; dx++) {
+          const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < ww && yy < wh && dx * dx + dy * dy <= dil * dil) mask[yy * ww + xx] = 1;
+        }
       }
-    }
-    let out = null;
+      return { img, mask };
+    };
+    let { img, mask } = build(ww, wh), out = null;
     if (ai) {
       try { $('busyText').textContent = label; out = await runMigan(img, mask); miganReady = true; }
       catch (e) { console.warn('migan', e); useAI = false; }
