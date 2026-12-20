@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chỉnh Ảnh Offline</title>
+<meta name="description" content="App chỉnh ảnh miễn phí, chạy offline ngay trên máy bạn. Ảnh không bao giờ rời khỏi máy.">
+<meta name="theme-color" content="#14141b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon-192.png" alt=""><span>Chỉnh Ảnh <b>Offline</b></span></div>
+  <div class="actions">
+    <label class="btn"><input type="file" id="fileOpen" accept="image/*" hidden>Mở ảnh</label>
+    <button class="btn ghost" id="btnCompare" title="Giữ để xem ảnh gốc">Ảnh gốc</button>
+    <button class="btn primary" id="btnQuickSave">Lưu ảnh</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="stage" id="stage">
+    <canvas id="view"></canvas>
+    <div class="empty" id="empty">
+      <div class="empty-box">
+        <h1>Kéo thả ảnh vào đây</h1>
+        <p>hoặc bấm <b>Mở ảnh</b>. Ảnh được xử lý ngay trên máy bạn, không tải lên đâu cả.</p>
+        <button class="btn" id="btnSample">Dùng ảnh mẫu để thử</button>
+      </div>
+    </div>
+    <div class="brush" id="brushRing" hidden></div>
+    <div class="zoombar"><button id="zOut" title="Thu nhỏ">−</button><button id="zFit" title="Vừa khung"><span id="zoomLabel">100%</span></button><button id="zIn" title="Phóng to">+</button></div>
+    <div class="busy" id="busy" hidden><span></span></div>
+  </section>
+
+  <aside class="panel">
+    <nav class="tabs" id="tabs">
+      <button data-tab="preset" class="on">Preset</button>
+      <button data-tab="adjust">Chỉnh</button>
+      <button data-tab="reshape">Bóp gọn</button>
+      <button data-tab="copy">Copy màu</button>
+      <button data-tab="crop">Khổ ảnh</button>
+      <button data-tab="text">Chữ</button>
+      <button data-tab="batch">Hàng loạt</button>
+      <button data-tab="export">Xuất</button>
+    </nav>
+
+    <div class="tab on" id="tab-preset">
+      <div class="chips" id="presetCats"></div>
+      <div class="row">
+        <label>Độ mạnh <output id="strengthOut">100</output></label>
+        <input type="range" id="strength" min="0" max="100" value="100">
+      </div>
+      <div class="grid" id="presetGrid"></div>
+      <div class="row"><input type="text" id="lookName" placeholder="Tên preset (không bắt buộc)"></div>
+      <div class="row btns">
+        <button class="btn small" id="btnSaveLook">Lưu màu hiện tại thành preset</button>
+        <label class="btn small ghost"><input type="file" id="cubeOpen" accept=".cube" hidden multiple>Nhập file .cube</label>
+      </div>
+      <p class="hint">File .cube là bảng màu dùng chung với Lightroom, Premiere, CapCut PC… Tải ở đâu cũng nhập được.</p>
+    </div>
+
+    <div class="tab" id="tab-copy">
+      <p class="hint">Chọn một tấm ảnh có màu bạn thích. App sẽ chép tông màu của tấm đó sang ảnh của bạn.</p>
+      <label class="drop" id="refDrop"><input type="file" id="refOpen" accept="image/*" hidden>
+        <img id="refImg" alt="" hidden><span id="refHint">Bấm hoặc thả ảnh mẫu vào đây</span></label>
+      <div class="row">
+        <label>Độ mạnh <output id="copyOut">80</output></label>
+        <input type="range" id="copyStrength" min="0" max="100" value="80">
+      </div>
+      <div class="row btns">
+        <button class="btn small ghost" id="btnCopyClear">Bỏ copy màu</button>
+      </div>
+      <div class="row">
+        <label>Tên preset</label>
+        <input type="text" id="copyName" placeholder="Ví dụ: Màu Đà Lạt">
+      </div>
+      <button class="btn small" id="btnCopySave">Lưu thành preset (dùng lại cho ảnh khác)</button>
+    </div>
+
+    <div class="tab" id="tab-adjust">
+      <div id="sliders"></div>
+      <h3>Chỉnh từng màu</h3>
+      <div class="bands" id="bands"></div>
+      <div id="bandSliders"></div>
+      <button class="btn small ghost" id="btnResetAdjust">Đặt lại chỉnh tay</button>
+    </div>
+
+    <div class="tab" id="tab-reshape">
+      <p class="hint">Chọn công cụ rồi tô/kéo trên ảnh. Ví dụ: kéo nhẹ cạnh má vào trong để gọn mặt, dùng <b>Thu gọn</b> lên bắp tay, đùi; dùng <b>Phóng to</b> chấm nhẹ lên mắt.</p>
+      <div class="tools" id="warpTools">
+        <button data-tool="push" class="on"><b>👆</b>Đẩy / kéo</button>
+        <button data-tool="shrink"><b>🤏</b>Thu gọn</button>
+        <button data-tool="grow"><b>🔍</b>Phóng to</button>
+        <button data-tool="restore"><b>↺</b>Khôi phục</button>
+      </div>
+      <div class="row"><label>Cỡ cọ <output id="brushOut">12</output></label><input type="range" id="brushSize" min="3" max="40" value="12"></div>
+      <div class="row"><label>Lực <output id="forceOut">50</output></label><input type="range" id="brushForce" min="5" max="100" value="50"></div>
+      <div class="row btns">
+        <button class="btn small ghost" id="btnWarpUndo">Hoàn tác nét vừa rồi</button>
+        <button class="btn small ghost" id="btnWarpReset">Bỏ hết bóp gọn</button>
+      </div>
+      <p class="hint">Mẹo: dùng 2 ngón để phóng to/kéo ảnh (trên máy tính: lăn chuột để phóng, giữ phím Cách rồi kéo để di chuyển). Phóng to chỉ để nhìn, không cắt ảnh. Mịn da nằm ở tab Chỉnh.</p>
+    </div>
+
+    <div class="tab" id="tab-crop">
+      <div class="chips" id="aspects"></div>
+      <div class="row"><label>Dịch ngang</label><input type="range" id="cropX" min="-100" max="100" value="0"></div>
+      <div class="row"><label>Dịch dọc</label><input type="range" id="cropY" min="-100" max="100" value="0"></div>
+      <div class="row"><label>Phóng to <output id="zoomOut">100%</output></label><input type="range" id="cropZoom" min="100" max="300" value="100"></div>
+      <div class="row btns">
+        <button class="btn small ghost" id="btnRotL">⟲ Xoay trái</button>
+        <button class="btn small ghost" id="btnRotR">⟳ Xoay phải</button>
+        <button class="btn small ghost" id="btnFlip">⇋ Lật</button>
+      </div>
+    </div>
+
+    <div class="tab" id="tab-text">
+      <p class="hint">Thêm chữ từ mẫu, rồi kéo chữ trên ảnh để đặt vị trí.</p>
+      <div class="chips" id="textTemplates"></div>
+      <div class="layers" id="textLayers"></div>
+      <div id="textEditor" hidden>
+        <textarea id="tText" rows="3"></textarea>
+        <div class="row"><label>Font</label><select id="tFont"></select></div>
+        <div class="row"><label>Cỡ chữ</label><input type="range" id="tSize" min="2" max="30" step="0.5"></div>
+        <div class="row two">
+          <label>Màu chữ <input type="color" id="tColor"></label>
+          <label>Viền <input type="color" id="tStrokeColor"></label>
+        </div>
+        <div class="row"><label>Độ dày viền</label><input type="range" id="tStroke" min="0" max="20"></div>
+        <div class="row two">
+          <label>Nền chữ <input type="color" id="tBg"></label>
+          <label>Độ đậm nền <input type="range" id="tBgAlpha" min="0" max="100"></label>
+        </div>
+        <div class="row two">
+          <label><input type="checkbox" id="tShadow"> Đổ bóng</label>
+          <label><input type="checkbox" id="tUpper"> Viết hoa</label>
+        </div>
+        <div class="row"><label>Căn lề</label>
+          <select id="tAlign"><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option></select></div>
+        <button class="btn small ghost danger" id="btnTextDel">Xoá lớp chữ này</button>
+      </div>
+    </div>
+
+    <div class="tab" id="tab-batch">
+      <p class="hint">Áp đúng preset, copy màu, chỉnh tay và khổ ảnh hiện tại cho nhiều ảnh cùng lúc, rồi tải về một file ZIP.</p>
+      <label class="btn"><input type="file" id="batchOpen" accept="image/*" multiple hidden>Chọn nhiều ảnh</label>
+      <p class="hint">Hoặc kéo thả nhiều ảnh vào đây khi đang ở tab này.</p>
+      <label class="check"><input type="checkbox" id="batchText"> Chèn cả lớp chữ vào mọi ảnh</label>
+      <label class="check"><input type="checkbox" id="batchOwnCopy" checked> Copy màu tính riêng cho từng ảnh (đều màu hơn)</label>
+      <p class="hint" id="batchSettings"></p>
+      <ul class="batchlist" id="batchList"></ul>
+      <button class="btn primary" id="btnBatchRun" disabled>Xử lý và tải ZIP</button>
+      <div class="batchrun" id="batchRun" hidden><progress id="batchProg" value="0" max="1"></progress><span id="batchCount"></span><button class="btn small ghost" id="btnBatchStop">Dừng</button></div>
+    </div>
+
+    <div class="tab" id="tab-export">
+      <div class="row"><label>Định dạng</label>
+        <select id="exFormat"><option value="image/jpeg">JPG</option><option value="image/png">PNG</option><option value="image/webp">WebP</option></select></div>
+      <div class="row"><label>Chất lượng <output id="exQOut">92</output></label><input type="range" id="exQuality" min="50" max="100" value="92"></div>
+      <div class="row"><label>Kích thước (cạnh dài)</label>
+        <select id="exSize">
+          <option value="0">Giữ nguyên (tối đa 8000 px)</option>
+          <option value="w1080">Rộng 1080 px (Facebook, Instagram, TikTok)</option>
+          <option value="w1440">Rộng 1440 px (nét hơn)</option>
+          <option value="3840">Cạnh dài 3840 px (4K)</option>
+          <option value="2048">Cạnh dài 2048 px</option>
+        </select></div>
+      <div class="row"><label>Nền cho vùng trong suốt (khi lưu JPG) <input type="color" id="exBg" value="#ffffff"></label></div>
+      <button class="btn primary" id="btnExport">Tải ảnh xuống</button>
+      <hr>
+      <button class="btn small ghost" id="btnExportCube">Xuất màu hiện tại thành file .cube</button>
+      <p class="hint">Dùng file .cube này trong Premiere, DaVinci, CapCut PC… để video cùng tông màu với ảnh.</p>
+    </div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/engine.js"></script>
+<script src="js/presets.js"></script>
+<script src="js/zip.js"></script>
+<script src="js/text.js"></script>
+<script src="js/warp.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

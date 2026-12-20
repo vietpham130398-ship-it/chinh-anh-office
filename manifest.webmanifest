@@ -1,0 +1,16 @@
+{
+  "name": "Chỉnh Ảnh Offline",
+  "short_name": "Chỉnh Ảnh",
+  "description": "App chỉnh ảnh miễn phí, chạy offline ngay trên máy bạn.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f0f14",
+  "theme_color": "#14141b",
+  "lang": "vi",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
