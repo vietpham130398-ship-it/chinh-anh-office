@@ -437,7 +437,14 @@
     const b = e.target.closest('button'); if (!b) return;
     st.tool = b.dataset.tool;
     $('warpTools').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    $('toolHint').textContent = TOOL_HINTS[st.tool];
   });
+  const TOOL_HINTS = {
+    push: 'Đẩy / kéo: chạm vào cạnh má, eo, bắp tay rồi kéo nhẹ vào trong.',
+    shrink: 'Thu gọn: giữ cọ lên vùng muốn nhỏ lại (bắp tay, đùi, mũi).',
+    grow: 'Phóng to: giữ cọ lên mắt hoặc vùng muốn to ra.',
+    restore: 'Khôi phục: tô lên chỗ đã bóp để trả về như ảnh gốc. Muốn bỏ hết thì bấm “Bỏ hết bóp gọn”.'
+  };
   $('brushSize').oninput = e => { $('brushOut').textContent = e.target.value; };
   $('brushForce').oninput = e => { $('forceOut').textContent = e.target.value; };
   $('btnWarpUndo').onclick = () => { if (st.warp.undo()) render(); else toast('Không còn gì để hoàn tác'); };
@@ -496,7 +503,7 @@
       for (let i = 0; i < steps; i++) {
         st.warp.brush('push', prev.X + vx * i / steps, prev.Y + vy * i / steps, cur.R, force, vx / steps, vy / steps);
       }
-    } else st.warp.brush(st.tool, cur.X, cur.Y, cur.R, force * 0.6);
+    } else st.warp.brush(st.tool, cur.X, cur.Y, cur.R, st.tool === 'restore' ? Math.max(0.5, force) : force * 0.6);
     render();
   }
   function stopTool() { clearInterval(holdTimer); holdTimer = null; }

@@ -53,7 +53,7 @@
       const X = i * this.cx, Y = j * this.cy, ex = X - px, ey = Y - py, d2 = (ex * ex + ey * ey) / R2;
       if (d2 >= 1) continue;
       const w = (1 - d2) * (1 - d2) * strength, k = j * this.gw + i;
-      if (type === 'restore') { this.dx[k] = odx[k] * (1 - w * 0.5); this.dy[k] = ody[k] * (1 - w * 0.5); continue; }
+      if (type === 'restore') { const f = Math.max(0, 1 - w * 1.6); this.dx[k] = odx[k] * f; this.dy[k] = ody[k] * f; continue; }
       let ddx, ddy;
       if (type === 'push') { ddx = -vx * w; ddy = -vy * w; }
       else { const s = (type === 'shrink' ? 0.06 : -0.06) * w; ddx = ex * s; ddy = ey * s; }

@@ -1,5 +1,5 @@
 /* Service worker: lưu toàn bộ app vào máy để chạy khi không có mạng. File này do tools/build-sw.py tạo. */
-const VERSION = 'chinhanh-db4be0ef';
+const VERSION = 'chinhanh-70cc3bbe';
 const FILES = [
   "./",
   "css/fonts.css",
