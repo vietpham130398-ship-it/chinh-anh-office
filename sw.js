@@ -1,5 +1,5 @@
 /* Service worker: lưu toàn bộ app vào máy để chạy khi không có mạng. File này do tools/build-sw.py tạo. */
-const VERSION = 'chinhanh-edd766db';
+const VERSION = 'chinhanh-9d4ff3f6';
 const AI_CACHE = 'chinhanh-ai-v1'; // model AI giữ lại qua các lần cập nhật
 const FILES = [
   "./",
@@ -42,6 +42,7 @@ const FILES = [
   "js/engine.js",
   "js/inpaint-worker.js",
   "js/inpaint.js",
+  "js/migan-worker.mjs",
   "js/presets.js",
   "js/text.js",
   "js/warp.js",

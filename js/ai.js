@@ -1,6 +1,6 @@
 /* AI chạy ngay trên máy (MediaPipe của Google, giấy phép Apache 2.0):
    - tách người khỏi nền (selfie_multiclass)
-   - chạm vào vật thể để chọn (magic_touch)
+   - chạm vào vật thể để chọn (interactive_segmentation)
    Model chỉ tải về lần đầu dùng, sau đó được lưu lại để chạy offline. */
 (function () {
   'use strict';
@@ -15,18 +15,36 @@
     }
     return vision;
   }
+  // Tải model có báo tiến độ (lần đầu ~16–30 MB; sau đó lấy từ bộ nhớ máy nên rất nhanh)
+  const bufs = {};
+  async function getModel(name, label) {
+    if (bufs[name]) return bufs[name];
+    const r = await fetch(base + 'models/' + name);
+    if (!r.ok) throw new Error('không tải được model (' + r.status + ')');
+    const total = +r.headers.get('content-length') || 0;
+    if (!r.body || !total) return (bufs[name] = new Uint8Array(await r.arrayBuffer()));
+    const parts = [], rd = r.body.getReader(); let got = 0, last = 0;
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      parts.push(value); got += value.length;
+      const now = Date.now(); if (now - last > 150 && window.AI.onProgress) { last = now; window.AI.onProgress(label, Math.min(1, got / total)); }
+    }
+    return (bufs[name] = new Uint8Array(await new Blob(parts).arrayBuffer()));
+  }
   async function create(kind) {
     if (tasks[kind]) return tasks[kind];
     const v = await lib();
+    const buf = kind === 'person' ? await getModel('selfie_multiclass_256x256.tflite', 'Đang tải AI tách nền (chỉ lần đầu)')
+      : await getModel('interactive_segmentation.task', 'Đang tải AI chọn vật thể (chỉ lần đầu)');
     const make = async delegate => {
       if (kind === 'person') {
         return v.ImageSegmenter.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: base + 'models/selfie_multiclass_256x256.tflite', delegate },
+          baseOptions: { modelAssetBuffer: buf.slice(), delegate },
           runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true
         });
       }
       return v.InteractiveSegmenter.createFromOptions(fileset, { // kind 'pick' hoặc 'pick-cpu'
-        baseOptions: { modelAssetPath: base + 'models/interactive_segmentation.task', delegate }
+        baseOptions: { modelAssetBuffer: buf.slice(), delegate }
       });
     };
     const dev = kind === 'pick-cpu' ? 'CPU' : 'GPU';

@@ -846,6 +846,7 @@
     document.querySelectorAll('#bgOpts button, #bgScenes button').forEach(b => b.classList.remove('on'));
     geometryChanged();
   }
+  window.AI.onProgress = (label, f) => { if (!$('busy').hidden) $('busyText').textContent = label + '… ' + Math.round(f * 100) + '%'; };
   function aiError(e) {
     console.error(e);
     if (e && e.user) { toast(e.message, 6000); return; }
@@ -1066,6 +1067,25 @@
       const m2 = mask.slice(); worker.postMessage({ id, img, mask: m2 }, [m2.buffer]);
     });
   }
+  // AI vá ảnh (MI-GAN) — tự lấy nền phù hợp xung quanh để trám vào chỗ bị xoá
+  let migan = null, useAI = typeof Worker === 'function', miganReady = false;
+  function runMigan(img, mask) {
+    if (!migan) { migan = new Worker('js/migan-worker.mjs', { type: 'module' }); migan.onerror = () => { useAI = false; }; }
+    return new Promise((res, rej) => {
+      const id = Math.random();
+      const h = e => {
+        if (e.data.id !== id) return;
+        if (e.data.progress != null) { $('busyText').textContent = 'Đang tải AI vá ảnh (chỉ lần đầu)… ' + Math.round(e.data.progress * 100) + '%'; return; }
+        $('busyText').textContent = 'AI đang vá nền…';
+        migan.removeEventListener('message', h);
+        if (e.data.error) rej(new Error(e.data.error)); else res(new ImageData(e.data.out, 512, 512));
+      };
+      migan.addEventListener('message', h);
+      migan.addEventListener('error', ev => { migan.removeEventListener('message', h); migan = null; rej(new Error(ev.message || 'worker')); }, { once: true });
+      const rgb = img.data.slice(), m2 = mask.slice();
+      migan.postMessage({ id, rgb, mask: m2 }, [rgb.buffer, m2.buffer]);
+    });
+  }
   // Tách vùng chọn thành từng cụm riêng để mỗi cụm được xử lý ở độ phân giải cao
   function components(md, W, H) {
     const lab = new Int32Array(W * H), out = [], stack = [];
@@ -1097,12 +1117,21 @@
     }
     return out;
   }
-  async function eraseOne(res, mk, c, s, label) {
+  async function eraseOne(res, mk, c, s, label, opaque) {
     const W = mk.width, H = mk.height;
-    const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1, mg = Math.max(16, Math.round(Math.max(bw, bh) * 0.6));
-    const rx0 = Math.max(0, c.x0 - mg), ry0 = Math.max(0, c.y0 - mg), rx1 = Math.min(W, c.x1 + 1 + mg), ry1 = Math.min(H, c.y1 + 1 + mg);
+    const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
+    // vùng làm việc hình vuông quanh vật (rộng gấp ~2.2 lần vật) để AI thấy đủ nền xung quanh
+    const side = Math.min(Math.max(W, H), Math.max(Math.round(Math.max(bw, bh) * 3), Math.round(160 / s), 48));
+    const cx = (c.x0 + c.x1 + 1) / 2, cy = (c.y0 + c.y1 + 1) / 2;
+    const rw = Math.min(W, side), rh = Math.min(H, side);
+    const rx0 = Math.round(Math.min(W - rw, Math.max(0, cx - rw / 2))), ry0 = Math.round(Math.min(H - rh, Math.max(0, cy - rh / 2)));
+    const rx1 = rx0 + rw, ry1 = ry0 + rh;
     const FX = Math.floor(rx0 * s), FY = Math.floor(ry0 * s), FW = Math.min(res.width - FX, Math.ceil((rx1 - rx0) * s)), FH = Math.min(res.height - FY, Math.ceil((ry1 - ry0) * s));
-    const k = Math.min(1, (isPhone ? 720 : 1000) / Math.max(FW, FH)), ww = Math.max(8, Math.round(FW * k)), wh = Math.max(8, Math.round(FH * k));
+    let ai = useAI, ww = 512, wh = 512;
+    if (ai) { // ảnh có vùng trong suốt thì dùng cách vá cũ (giữ được độ trong)
+      if (opaque === false) ai = false;
+    }
+    if (!ai) { const k = Math.min(1, (isPhone ? 720 : 1000) / Math.max(FW, FH)); ww = Math.max(8, Math.round(FW * k)); wh = Math.max(8, Math.round(FH * k)); }
     const wc = canvas(ww, wh), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high';
     wx.drawImage(res, FX, FY, FW, FH, 0, 0, ww, wh);
     const img = wx.getImageData(0, 0, ww, wh);
@@ -1116,7 +1145,12 @@
         const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < ww && yy < wh && dx * dx + dy * dy <= dil * dil) mask[yy * ww + xx] = 1;
       }
     }
-    const out = await runWorker(img, mask, p => { $('busyText').textContent = label + Math.round(p * 100) + '%'; });
+    let out = null;
+    if (ai) {
+      try { $('busyText').textContent = label; out = await runMigan(img, mask); miganReady = true; }
+      catch (e) { console.warn('migan', e); useAI = false; }
+    }
+    if (!out) out = await runWorker(img, mask, p => { $('busyText').textContent = label + Math.round(p * 100) + '%'; });
     const rc = canvas(ww, wh); rc.getContext('2d').putImageData(out, 0, 0);
     // viền mềm: bên trong đậm 100%, mép mờ dần
     const soft = canvas(ww, wh), sfx = soft.getContext('2d'), sd = sfx.createImageData(ww, wh);
@@ -1134,6 +1168,7 @@
     px.globalCompositeOperation = 'destination-in'; px.drawImage(soft, 0, 0, FW, FH);
     // thay hẳn điểm ảnh (kể cả độ trong suốt), không chồng lên
     const rx = res.getContext('2d');
+    if (opaque) { rx.drawImage(patch, FX, FY); return; } // ảnh không trong suốt: phủ mềm lên là đủ
     rx.save(); rx.globalCompositeOperation = 'destination-out'; rx.drawImage(soft, FX, FY, FW, FH);
     rx.globalCompositeOperation = 'lighter'; rx.drawImage(patch, FX, FY); rx.restore();
   }
@@ -1148,8 +1183,11 @@
       const full = fullRot(), s = full.width / mk.width;
       const res = canvas(full.width, full.height); res.getContext('2d').drawImage(full, 0, 0);
       const t0 = performance.now();
+      // ảnh có vùng trong suốt (PNG đã tách nền) thì giữ cách vá cũ để không mất độ trong
+      let opaque = true; { const t = canvas(256, 256 * full.height / full.width | 0 || 1), tx = ctx2d(t); tx.drawImage(full, 0, 0, t.width, t.height);
+        const td = tx.getImageData(0, 0, t.width, t.height).data; for (let i = 3; i < td.length; i += 4) if (td[i] < 250) { opaque = false; break; } }
       for (let i = 0; i < comps.length; i++) {
-        await eraseOne(res, mk, comps[i], s, 'Đang xoá và lấp nền' + (comps.length > 1 ? ` (${i + 1}/${comps.length})` : '') + '… ');
+        await eraseOne(res, mk, comps[i], s, 'Đang xoá và lấp nền' + (comps.length > 1 ? ` (${i + 1}/${comps.length})` : '') + '… ', opaque);
       }
       console.log('inpaint ms', Math.round(performance.now() - t0), 'parts', comps.length);
       clearErase(); bgS = null;

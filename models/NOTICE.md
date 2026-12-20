@@ -1,0 +1,5 @@
+# Model AI dùng trong app (chạy hoàn toàn trên máy người dùng)
+
+- `selfie_multiclass_256x256.tflite`, `interactive_segmentation.task`: Google MediaPipe, Apache License 2.0.
+- `migan_512.onnx`: MI-GAN (Picsart AI Research, https://github.com/Picsart-AI-Research/MI-GAN), MIT License.
+  Chuyển sang ONNX từ bản `migan_traced.pt` của IOPaint (Apache 2.0).
