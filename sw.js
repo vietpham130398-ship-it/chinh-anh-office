@@ -1,5 +1,6 @@
 /* Service worker: lưu toàn bộ app vào máy để chạy khi không có mạng. File này do tools/build-sw.py tạo. */
-const VERSION = 'chinhanh-70cc3bbe';
+const VERSION = 'chinhanh-43d65a4e';
+const AI_CACHE = 'chinhanh-ai-v1'; // model AI giữ lại qua các lần cập nhật
 const FILES = [
   "./",
   "css/fonts.css",
@@ -34,8 +35,11 @@ const FILES = [
   "icons/icon-192.png",
   "icons/icon-512.png",
   "index.html",
+  "js/ai.js",
   "js/app.js",
   "js/engine.js",
+  "js/inpaint-worker.js",
+  "js/inpaint.js",
   "js/presets.js",
   "js/text.js",
   "js/warp.js",
@@ -46,9 +50,15 @@ self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== AI_CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).catch(() => caches.match('index.html'))));
+  const url = new URL(e.request.url);
+  if (url.origin !== location.origin) return;
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).then(res => {
+    // model AI và thư viện: tải lần đầu rồi lưu lại để dùng offline
+    if (res.ok && /\/(vendor|models)\//.test(url.pathname)) { const copy = res.clone(); caches.open(AI_CACHE).then(c => c.put(e.request, copy)); }
+    return res;
+  }).catch(() => caches.match('index.html'))));
 });

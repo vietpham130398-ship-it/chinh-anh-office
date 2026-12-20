@@ -125,10 +125,11 @@
 
     if (look.cube) { sampleCube(look.cube, r, g, b, tmpRgb); r = tmpRgb[0]; g = tmpRgb[1]; b = tmpRgb[2]; }
 
-    const exp = look.exposure || 0, temp = (look.temp || 0) / 100, tint = (look.tint || 0) / 100;
-    if (exp || temp || tint) {
+    const exp = look.exposure || 0, temp = (look.temp || 0) / 100, tint = (look.tint || 0) / 100, wb = look.wb;
+    if (exp || temp || tint || wb) {
       const m = Math.pow(2, exp);
       let lr = s2l(r) * m, lg = s2l(g) * m, lb = s2l(b) * m;
+      if (wb) { lr *= wb[0]; lg *= wb[1]; lb *= wb[2]; } // cân bằng trắng tự động
       lr *= 1 + temp * 0.18; lb *= 1 - temp * 0.18; lg *= 1 - tint * 0.12;
       lr *= 1 + tint * 0.04; lb *= 1 + tint * 0.04;
       r = l2s(lr); g = l2s(lg); b = l2s(lb);

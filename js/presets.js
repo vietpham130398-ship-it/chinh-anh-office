@@ -89,12 +89,15 @@
     }
     return { size: c.size, data: new Float32Array(c.data) };
   }
+  function fromPlain(arr) {
+    if (!Array.isArray(arr)) throw new Error('bad');
+    return arr.filter(p => p && p.look && p.name).map(p => {
+      if (p.look.cube) p.look.cube = unpackCube(p.look.cube);
+      return Object.assign(p, { cat: 'Của tôi', custom: true });
+    });
+  }
   function loadCustom() {
-    try {
-      const arr = JSON.parse(localStorage.getItem(KEY) || '[]');
-      arr.forEach(p => { if (p.look.cube) p.look.cube = unpackCube(p.look.cube); });
-      return arr;
-    } catch (e) { return []; }
+    try { return fromPlain(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch (e) { return []; }
   }
   function saveCustom(arr) {
     const plain = arr.map(p => {
@@ -105,5 +108,5 @@
     try { localStorage.setItem(KEY, JSON.stringify(plain)); return true; } catch (e) { return false; }
   }
 
-  window.Presets = { LIST, CATS: [...new Set(BASES.map(b => b[0]))], loadCustom, saveCustom };
+  window.Presets = { LIST, CATS: [...new Set(BASES.map(b => b[0]))], loadCustom, saveCustom, fromPlain, KEY };
 })();

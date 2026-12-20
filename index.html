@@ -17,6 +17,7 @@
   <div class="brand"><img src="icons/icon-192.png" alt=""><span>Chỉnh Ảnh <b>Offline</b></span></div>
   <div class="actions">
     <label class="btn"><input type="file" id="fileOpen" accept="image/*" hidden>Mở ảnh</label>
+    <button class="btn ghost" id="btnAuto" title="Tự chỉnh sáng, màu, tương phản">✨<span class="lbl"> Tự động</span></button>
     <button class="btn ghost" id="btnCompare" title="Giữ để xem ảnh gốc">Ảnh gốc</button>
     <button class="btn primary" id="btnQuickSave">Lưu ảnh</button>
   </div>
@@ -34,7 +35,7 @@
     </div>
     <div class="brush" id="brushRing" hidden></div>
     <div class="zoombar"><button id="zOut" title="Thu nhỏ">−</button><button id="zFit" title="Vừa khung"><span id="zoomLabel">100%</span></button><button id="zIn" title="Phóng to">+</button></div>
-    <div class="busy" id="busy" hidden><span></span></div>
+    <div class="busy" id="busy" hidden><span></span><em id="busyText"></em></div>
   </section>
 
   <aside class="panel">
@@ -42,6 +43,8 @@
       <button data-tab="preset" class="on">Preset</button>
       <button data-tab="adjust">Chỉnh</button>
       <button data-tab="reshape">Bóp gọn</button>
+      <button data-tab="bg">Tách nền</button>
+      <button data-tab="erase">Xoá vật thể</button>
       <button data-tab="copy">Copy màu</button>
       <button data-tab="crop">Khổ ảnh</button>
       <button data-tab="text">Chữ</button>
@@ -61,7 +64,48 @@
         <button class="btn small" id="btnSaveLook">Lưu màu hiện tại thành preset</button>
         <label class="btn small ghost"><input type="file" id="cubeOpen" accept=".cube" hidden multiple>Nhập file .cube</label>
       </div>
+      <div class="row btns">
+        <button class="btn small ghost" id="btnBackup">⬇ Sao lưu preset của tôi</button>
+        <label class="btn small ghost"><input type="file" id="backupOpen" accept=".json,application/json" hidden>⬆ Khôi phục từ file</label>
+      </div>
+      <p class="hint">Preset riêng được lưu ngay trong trình duyệt của máy này. Bấm <b>Sao lưu</b> để giữ một file (gửi lên Google Drive, Zalo…), sang máy khác hoặc trình duyệt khác thì bấm <b>Khôi phục</b>.</p>
       <p class="hint">File .cube là bảng màu dùng chung với Lightroom, Premiere, CapCut PC… Tải ở đâu cũng nhập được.</p>
+    </div>
+
+    <div class="tab" id="tab-bg">
+      <p class="hint">AI tự tìm người trong ảnh và tách khỏi nền. Chạy ngay trên máy bạn; lần đầu cần mạng để tải model (khoảng 16 MB), sau đó dùng offline. Ảnh không có người (sản phẩm) thì dùng nút chạm chọn bên dưới.</p>
+      <button class="btn small ghost pickbtn" id="btnBgPick">👆 Ảnh sản phẩm: chạm chọn vật cần giữ</button>
+      <h3>Chọn nền mới</h3>
+      <div class="bgopts" id="bgOpts">
+        <button data-bg="transparent"><i class="sw checker"></i>Trong suốt</button>
+        <button data-bg="blur"><i class="sw" style="background:linear-gradient(135deg,#7a8a9a,#c9b9a9);filter:blur(1px)"></i>Xoá phông (mờ)</button>
+        <button data-bg="color"><i class="sw" id="bgColorSw" style="background:#ffffff"></i>Màu trơn</button>
+        <button data-bg="image"><i class="sw" style="background:#2a2a37">🖼</i>Ảnh của bạn</button>
+      </div>
+      <div class="row two"><label>Màu nền <input type="color" id="bgColor" value="#ffffff"></label><label>Độ mờ <input type="range" id="bgBlur" min="4" max="60" value="24"></label></div>
+      <h3>Cảnh có sẵn</h3>
+      <div class="scenes" id="bgScenes"></div>
+      <input type="file" id="bgImageOpen" accept="image/*" hidden>
+      <div class="row btns">
+        <button class="btn small ghost" id="btnBgUndo">Hoàn tác</button>
+      </div>
+      <p class="hint">Chọn "Trong suốt" để lấy ảnh chân dung đã cắt (lưu dạng PNG). Đổi nền khác bao nhiêu lần cũng được.</p>
+    </div>
+
+    <div class="tab" id="tab-erase">
+      <p class="hint">Tô lên đồ vật/người thừa, hoặc chạm vào vật để AI tự chọn (lần đầu tải model khoảng 30 MB, mỗi lần chạm mất vài giây). Sau đó bấm <b>Xoá</b>, app tự lấp nền.</p>
+      <div class="tools" id="eraseTools">
+        <button data-tool="pick" class="on"><b>👆</b>Chạm chọn (AI)</button>
+        <button data-tool="paint"><b>🖌</b>Tô vùng</button>
+        <button data-tool="unpaint"><b>🧽</b>Bớt vùng</button>
+      </div>
+      <div class="row"><label>Cỡ cọ <output id="eraseSizeOut">6</output></label><input type="range" id="eraseSize" min="1" max="25" value="6"></div>
+      <div class="row btns">
+        <button class="btn primary" id="btnEraseRun">Xoá vùng đã chọn</button>
+        <button class="btn small ghost" id="btnEraseClear">Bỏ chọn</button>
+        <button class="btn small ghost" id="btnEraseUndo">Hoàn tác</button>
+      </div>
+      <p class="hint">Mẹo: chọn rộng hơn vật một chút (cả bóng của nó) thì lấp đẹp hơn. Vật to quá có thể phải xoá 2 lần.</p>
     </div>
 
     <div class="tab" id="tab-copy">
@@ -83,11 +127,16 @@
     </div>
 
     <div class="tab" id="tab-adjust">
+      <button class="btn small" id="btnAuto2">✨ Tự động chỉnh một chạm</button>
       <div id="sliders"></div>
       <h3>Chỉnh từng màu</h3>
       <div class="bands" id="bands"></div>
       <div id="bandSliders"></div>
-      <button class="btn small ghost" id="btnResetAdjust">Đặt lại chỉnh tay</button>
+      <div class="row"><input type="text" id="lookName2" placeholder="Tên preset (không bắt buộc)"></div>
+      <div class="row btns">
+        <button class="btn small" id="btnSaveLook2">💾 Lưu thành preset của tôi</button>
+        <button class="btn small ghost" id="btnResetAdjust">Đặt lại chỉnh tay</button>
+      </div>
     </div>
 
     <div class="tab" id="tab-reshape">
@@ -187,6 +236,7 @@
 <script src="js/zip.js"></script>
 <script src="js/text.js"></script>
 <script src="js/warp.js"></script>
+<script src="js/ai.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
