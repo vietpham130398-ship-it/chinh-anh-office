@@ -68,6 +68,10 @@
         <button class="btn small ghost" id="btnBackup">⬇ Sao lưu preset của tôi</button>
         <label class="btn small ghost"><input type="file" id="backupOpen" accept=".json,application/json" hidden>⬆ Khôi phục từ file</label>
       </div>
+      <div class="cloud" id="cloudBox" hidden>
+        <button class="btn small primary" id="btnCloud">☁ Đăng nhập Google để lưu preset lên Drive</button>
+        <span id="cloudStatus" class="hint"></span>
+      </div>
       <p class="hint">Preset riêng được lưu ngay trong trình duyệt của máy này. Bấm <b>Sao lưu</b> để giữ một file (gửi lên Google Drive, Zalo…), sang máy khác hoặc trình duyệt khác thì bấm <b>Khôi phục</b>.</p>
       <p class="hint">File .cube là bảng màu dùng chung với Lightroom, Premiere, CapCut PC… Tải ở đâu cũng nhập được.</p>
     </div>
@@ -231,7 +235,9 @@
 
 <div class="toast" id="toast" hidden></div>
 
+<script src="js/config.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/cloud.js"></script>
 <script src="js/presets.js"></script>
 <script src="js/zip.js"></script>
 <script src="js/text.js"></script>

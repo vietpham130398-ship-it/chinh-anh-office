@@ -263,7 +263,7 @@
             del.classList.add('confirm'); del.textContent = 'Xoá?';
             setTimeout(() => { del.classList.remove('confirm'); del.textContent = '×'; }, 2500); return;
           }
-          st.custom = st.custom.filter(x => x !== p); P.saveCustom(st.custom); if (st.presetId === p.id) st.presetId = null; buildGrid(); render();
+          st.custom = st.custom.filter(x => x !== p); window.Cloud.markDeleted(p.id); storeCustom(); if (st.presetId === p.id) st.presetId = null; buildGrid(); render();
         };
         b.appendChild(del);
       }
@@ -299,7 +299,7 @@
   $('strength').oninput = e => { st.strength = e.target.value / 100; $('strengthOut').textContent = e.target.value; render(); };
 
   function storeCustom(okMsg) {
-    if (P.saveCustom(st.custom)) { if (okMsg) toast(okMsg, 4000); return true; }
+    if (P.saveCustom(st.custom)) { if (okMsg) toast(okMsg, 4000); window.Cloud.changed(); return true; }
     toast('Bộ nhớ trình duyệt đầy: preset mới chỉ dùng được đến khi tải lại trang. Hãy xoá bớt preset cũ.', 5000);
     return false;
   }
@@ -327,6 +327,28 @@
     st.copy = null; $('refImg').hidden = true; $('refHint').hidden = false;
     st.strength = 1; $('strength').value = 100; $('strengthOut').textContent = 100;
   }
+  // ---------- Đăng nhập Google: preset riêng theo tài khoản (lưu trong Drive của người dùng) ----------
+  const CL = window.Cloud;
+  function cloudUI(state, msg) {
+    $('cloudBox').hidden = !CL.enabled;
+    $('btnCloud').textContent = CL.on ? 'Đăng xuất' : '☁ Đăng nhập Google để lưu preset lên Drive';
+    $('btnCloud').className = 'btn small ' + (CL.on ? 'ghost' : 'primary');
+    const label = { syncing: 'Đang đồng bộ…', ok: '✓ Đã đồng bộ', error: '⚠ Chưa đồng bộ' }[state] || '';
+    $('cloudStatus').textContent = CL.on ? (CL.email ? CL.email + ' · ' : '') + label : 'Đăng nhập để preset theo bạn sang mọi máy.';
+    if (msg) toast(msg, 4000);
+  }
+  CL.onStatus(cloudUI);
+  CL.init(() => { P.saveCustom(st.custom); return JSON.parse(localStorage.getItem(P.KEY) || '[]'); }, arr => {
+    const was = st.custom.length; localStorage.setItem(P.KEY, JSON.stringify(arr)); st.custom = P.loadCustom(); if (!was && st.custom.length) st.cat = 'Của tôi';
+    if (st.presetId && !st.custom.some(x => x.id === st.presetId) && !P.LIST.some(x => x.id === st.presetId)) st.presetId = null;
+    buildCats(); buildGrid(); render();
+  });
+  cloudUI();
+  $('btnCloud').onclick = async () => {
+    if (CL.on) { if (confirm('Đăng xuất? Preset vẫn còn trên máy này và trong Drive của bạn.')) CL.signOut(); return; }
+    try { await CL.signIn(); cloudUI('ok'); }
+    catch (e) { toast(e.message === 'offline' ? 'Cần có mạng để đăng nhập Google' : 'Chưa đăng nhập được (cửa sổ Google bị đóng hoặc bị chặn).', 5000); }
+  };
   $('btnSaveLook2').onclick = () => { $('lookName').value = $('lookName2').value; $('lookName2').value = ''; $('btnSaveLook').onclick(); };
   // Sao lưu / khôi phục preset riêng bằng file (mang sang máy hoặc trình duyệt khác)
   $('btnBackup').onclick = () => {

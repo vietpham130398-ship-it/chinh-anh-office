@@ -132,3 +132,5 @@ progress { width: 100%; margin-top: 10px; accent-color: var(--accent); }
 .btn.active { background: #3a2230; border-color: var(--accent); color: #fff; }
 .pickbtn { width: 100%; margin: 4px 0 6px; }
 .pickbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.cloud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.cloud .hint{margin:0}
