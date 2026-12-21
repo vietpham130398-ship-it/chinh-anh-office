@@ -1090,14 +1090,14 @@
   function setFillUI() { $('fillModel').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === st.fillModel)); }
   $('fillModel').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.fillModel = b.dataset.m; localStorage.setItem('chinhanh.fill', st.fillModel); setFillUI(); });
   setFillUI();
-  function runFill(img, mask, model) {
+  function runFill(img, mask, model, label) {
     if (!filler) { filler = new Worker('js/fill-worker.mjs', { type: 'module' }); }
     return new Promise((res, rej) => {
       const id = Math.random();
       const h = e => {
         if (e.data.id !== id) return;
         if (e.data.progress != null) { $('busyText').textContent = 'Đang tải AI vá ảnh (chỉ lần đầu)… ' + Math.round(e.data.progress * 100) + '%'; return; }
-        if (e.data.stage) { $('busyText').textContent = model === 'lama' ? 'AI đang vẽ lại phần nền (khoảng 10–30 giây)…' : 'AI đang vá nền…'; return; }
+        if (e.data.stage) { $('busyText').textContent = (label || (model === 'lama' ? 'AI đang vẽ lại phần nền… ' : 'AI đang vá nền… ')) + (model === 'lama' ? '(mỗi phần khoảng 5–20 giây)' : ''); return; }
         filler.removeEventListener('message', h);
         if (e.data.error) rej(new Error(e.data.error)); else { fillLoaded[model] = true; res(new ImageData(e.data.out, 512, 512)); }
       };
@@ -1107,12 +1107,13 @@
       filler.postMessage({ id, rgb, mask: m2, model }, [rgb.buffer, m2.buffer]);
     });
   }
-  async function runMigan(img, mask) {
-    if (st.fillModel === 'lama') {
-      try { return await runFill(img, mask, 'lama'); }
-      catch (e) { console.warn('lama', e); if (!fillLoaded.lama) toast('Máy này chưa chạy được bản “Đẹp nhất”, chuyển sang bản nhẹ', 4000); }
+  const fillFailed = {};
+  async function runMigan(img, mask, label) {
+    if (st.fillModel === 'lama' && !fillFailed.lama) {
+      try { return await runFill(img, mask, 'lama', label); }
+      catch (e) { console.warn('lama', e); fillFailed.lama = true; if (!fillLoaded.lama) toast('Máy này chưa chạy được bản “Đẹp nhất”, chuyển sang bản nhẹ', 4000); }
     }
-    return runFill(img, mask, 'migan');
+    return runFill(img, mask, 'migan', label);
   }
   // Tách vùng chọn thành từng cụm riêng để mỗi cụm được xử lý ở độ phân giải cao
   function components(md, W, H) {
@@ -1145,64 +1146,25 @@
     }
     return out;
   }
-  async function eraseOne(res, mk, c, s, label, opaque) {
-    const W = mk.width, H = mk.height;
-    const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
-    // vùng làm việc hình vuông quanh vật (rộng gấp ~2.2 lần vật) để AI thấy đủ nền xung quanh
-    const side = Math.min(Math.max(W, H), Math.max(Math.round(Math.max(bw, bh) * (st.fillModel === 'lama' ? 1.8 : 3)), Math.round(160 / s), 48));
-    const cx = (c.x0 + c.x1 + 1) / 2, cy = (c.y0 + c.y1 + 1) / 2;
-    const rw = Math.min(W, side), rh = Math.min(H, side);
-    const rx0 = Math.round(Math.min(W - rw, Math.max(0, cx - rw / 2))), ry0 = Math.round(Math.min(H - rh, Math.max(0, cy - rh / 2)));
-    const rx1 = rx0 + rw, ry1 = ry0 + rh;
-    const FX = Math.floor(rx0 * s), FY = Math.floor(ry0 * s), FW = Math.min(res.width - FX, Math.ceil((rx1 - rx0) * s)), FH = Math.min(res.height - FY, Math.ceil((ry1 - ry0) * s));
-    let ai = useAI, ww = 512, wh = 512;
-    if (ai) { // ảnh có vùng trong suốt thì dùng cách vá cũ (giữ được độ trong)
-      if (opaque === false) ai = false;
-    }
-    if (!ai) { const k = Math.min(1, (isPhone ? 720 : 1000) / Math.max(FW, FH)); ww = Math.max(8, Math.round(FW * k)); wh = Math.max(8, Math.round(FH * k)); }
-    // B1–B2: mặt nạ ở độ phân giải gốc, rồi nới rộng 5–15 px (theo cỡ ảnh) để không sót viền/bóng
-    const exp = Math.max(5, Math.min(15, Math.round(Math.max(res.width, res.height) * 0.005)));
-    const m0c = canvas(FW, FH), m0x = ctx2d(m0c); m0x.drawImage(mk, rx0, ry0, rx1 - rx0, ry1 - ry0, 0, 0, FW, FH);
-    const m0a = m0x.getImageData(0, 0, FW, FH).data, NP = FW * FH, dist = new Float32Array(NP);
-    for (let i = 0; i < NP; i++) dist[i] = m0a[i * 4 + 3] > 30 ? 0 : 1e6;
-    { // khoảng cách tới vật (chamfer 2 lượt)
-      const D = 1.4142;
-      for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) { const i = y * FW + x; let d = dist[i]; if (!d) continue;
-        if (x > 0) d = Math.min(d, dist[i - 1] + 1); if (y > 0) { d = Math.min(d, dist[i - FW] + 1); if (x > 0) d = Math.min(d, dist[i - FW - 1] + D); if (x < FW - 1) d = Math.min(d, dist[i - FW + 1] + D); } dist[i] = d; }
-      for (let y = FH - 1; y >= 0; y--) for (let x = FW - 1; x >= 0; x--) { const i = y * FW + x; let d = dist[i]; if (!d) continue;
-        if (x < FW - 1) d = Math.min(d, dist[i + 1] + 1); if (y < FH - 1) { d = Math.min(d, dist[i + FW] + 1); if (x < FW - 1) d = Math.min(d, dist[i + FW + 1] + D); if (x > 0) d = Math.min(d, dist[i + FW - 1] + D); } dist[i] = d; }
-    }
-    // B5: độ phủ của phần vá — 100% trên vật và nửa trong của dải nới, mờ dần về 0 ở mép ngoài
-    const alpha = new Float32Array(NP), ec = canvas(FW, FH), ex = ec.getContext('2d'), ed = ex.createImageData(FW, FH);
-    for (let i = 0; i < NP; i++) {
-      const d = dist[i]; if (d > exp) continue;
-      alpha[i] = d <= exp / 2 ? 1 : 1 - (d - exp / 2) / (exp / 2); ed.data[i * 4 + 3] = 255;
-    }
-    ex.putImageData(ed, 0, 0);
-    const build = (ww, wh) => {
-      const wc = canvas(ww, wh), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high';
-      wx.drawImage(res, FX, FY, FW, FH, 0, 0, ww, wh);
-      const img = wx.getImageData(0, 0, ww, wh);
-      const mc = canvas(ww, wh), mx = ctx2d(mc); mx.drawImage(ec, 0, 0, ww, wh);
-      const ma = mx.getImageData(0, 0, ww, wh).data, mask = new Uint8Array(ww * wh);
-      for (let i = 0; i < ww * wh; i++) if (ma[i * 4 + 3] > 0) mask[i] = 1; // phủ kín cả dải nới
-      return { img, mask };
-    };
-    let { img, mask } = build(ww, wh), out = null;
-    if (ai) {
-      try { $('busyText').textContent = label; out = await runMigan(img, mask); miganReady = true; }
-      catch (e) { console.warn('migan', e); useAI = false; }
-    }
-    if (!out) out = await runWorker(img, mask, p => { $('busyText').textContent = label + Math.round(p * 100) + '%'; });
-    const rc = canvas(ww, wh); rc.getContext('2d').putImageData(out, 0, 0);
-    // B4: ghép vào ảnh gốc ở độ phân giải gốc; điểm ảnh ngoài vùng nới giữ nguyên 100%
-    const up = canvas(FW, FH), ux = ctx2d(up); ux.imageSmoothingQuality = 'high'; ux.drawImage(rc, 0, 0, FW, FH);
-    const fill = ux.getImageData(0, 0, FW, FH).data, rx = ctx2d(res), orig = rx.getImageData(FX, FY, FW, FH), od = orig.data;
-    for (let i = 0; i < NP; i++) {
-      const a = alpha[i]; if (!a) continue;
-      for (let c = 0; c < 4; c++) od[i * 4 + c] = od[i * 4 + c] * (1 - a) + fill[i * 4 + c] * a;
-    }
-    rx.putImageData(orig, FX, FY);
+  // Xoá 1 cụm: crop thích ứng, chia ô 512 khi vùng lớn, ghép khớp màu/vân (xem js/inpaint.js › removeObject)
+  async function eraseOne(res, mk, c, label, opaque) {
+    const sx = res.width / mk.width, sy = res.height / mk.height;
+    const ai = useAI && opaque !== false; // ảnh có vùng trong suốt thì dùng cách vá cũ (giữ được độ trong)
+    const lama = st.fillModel === 'lama' && !fillFailed.lama;
+    let status = '';
+    const info = await Inpaint.removeObject(res, mk, sx, sy, c, {
+      model: ai ? (lama ? 'lama' : 'migan') : 'patchmatch',
+      maxTiles: !ai ? 1 : lama ? 5 : isPhone ? 6 : 12,
+      patchMax: isPhone ? 720 : 1000,
+      onStatus: t => { status = t; $('busyText').textContent = label + t; },
+      runModel: ai ? async (img, mask) => {
+        try { const out = await runMigan(img, mask, label + status); miganReady = true; return out; }
+        catch (e) { console.warn('migan', e); useAI = false; throw e; }
+      } : null,
+      runPatch: (img, mask) => runWorker(img, mask, p => { $('busyText').textContent = label + Math.round(p * 100) + '%'; })
+    });
+    console.log('erase', info);
+    return info;
   }
   $('btnEraseRun').onclick = async () => {
     if (!st.src) { toast('Mở ảnh trước đã'); return; }
@@ -1212,14 +1174,16 @@
     if (!comps.length) { toast('Hãy tô hoặc chạm chọn vật cần xoá trước'); return; }
     busy(true, 'Đang xoá và lấp nền… 0%'); await nextFrame();
     try {
-      const full = fullRot(), s = full.width / mk.width;
+      const full = fullRot();
       const res = canvas(full.width, full.height); res.getContext('2d').drawImage(full, 0, 0);
       const t0 = performance.now();
       // ảnh có vùng trong suốt (PNG đã tách nền) thì giữ cách vá cũ để không mất độ trong
       let opaque = true; { const t = canvas(256, 256 * full.height / full.width | 0 || 1), tx = ctx2d(t); tx.drawImage(full, 0, 0, t.width, t.height);
         const td = tx.getImageData(0, 0, t.width, t.height).data; for (let i = 3; i < td.length; i += 4) if (td[i] < 250) { opaque = false; break; } }
       for (let i = 0; i < comps.length; i++) {
-        await eraseOne(res, mk, comps[i], s, 'Đang xoá và lấp nền' + (comps.length > 1 ? ` (${i + 1}/${comps.length})` : '') + '… ', opaque);
+        const label = 'Đang xoá và lấp nền' + (comps.length > 1 ? ` (${i + 1}/${comps.length})` : '') + '… ';
+        try { await eraseOne(res, mk, comps[i], label, opaque); }
+        catch (e) { if (useAI) throw e; console.warn('AI lỗi, vá bằng PatchMatch', e); await eraseOne(res, mk, comps[i], label, opaque); }
       }
       console.log('inpaint ms', Math.round(performance.now() - t0), 'parts', comps.length);
       clearErase(); bgS = null;

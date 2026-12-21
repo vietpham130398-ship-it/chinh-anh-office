@@ -27,10 +27,12 @@ self.onmessage = async e => {
     let out;
     if (model === 'lama') {
       const img = new Float32Array(3 * N), m = new Float32Array(N);
-      for (let i = 0; i < N; i++) { m[i] = mask[i] ? 1 : 0; for (let c = 0; c < 3; c++) img[c * N + i] = rgb[i * 4 + c] / 255; }
+      // đúng quy ước lúc huấn luyện LaMa: mask 1 = cần vá, điểm ảnh trong vùng vá = 0 (không để lộ vật cũ cho AI)
+      for (let i = 0; i < N; i++) { const mm = mask[i] ? 1 : 0; m[i] = mm; for (let c = 0; c < 3; c++) img[c * N + i] = mm ? 0 : rgb[i * 4 + c] / 255; }
       const r = await sess[model].run({ image: new ort.Tensor('float32', img, [1, 3, 512, 512]), mask: new ort.Tensor('float32', m, [1, 1, 512, 512]) });
       out = r.output.data; for (let i = 0; i < N; i++) { for (let c = 0; c < 3; c++) y[i * 4 + c] = out[c * N + i] * 255; y[i * 4 + 3] = 255; }
     } else {
+      // MI-GAN: kênh 0 = 0.5 − mask (−0.5 ở vùng vá), RGB [−1, 1], vùng vá = 0
       const x = new Float32Array(4 * N);
       for (let i = 0; i < N; i++) { const mm = mask[i] ? 1 : 0; x[i] = 0.5 - mm; for (let c = 0; c < 3; c++) x[(c + 1) * N + i] = mm ? 0 : rgb[i * 4 + c] / 127.5 - 1; }
       const r = await sess[model].run({ input: new ort.Tensor('float32', x, [1, 4, 512, 512]) });

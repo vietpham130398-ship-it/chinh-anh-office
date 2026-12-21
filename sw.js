@@ -1,5 +1,5 @@
 /* Service worker: lưu toàn bộ app vào máy để chạy khi không có mạng. File này do tools/build-sw.py tạo. */
-const VERSION = 'chinhanh-28ef010f';
+const VERSION = 'chinhanh-2c66515c';
 const AI_CACHE = 'chinhanh-ai-v1'; // model AI giữ lại qua các lần cập nhật
 const FILES = [
   "./",
